@@ -1,0 +1,7 @@
+# These notebooks are designed to run on a Databricks cluster, where
+# PySpark, Delta Lake, and Unity Catalog access are already provided by
+# the Databricks Runtime. This file is only needed for local linting/
+# editing outside of Databricks (e.g. an IDE with a PySpark extension) —
+# it is not required to run the pipeline itself.
+pyspark>=3.5.0
+delta-spark>=3.0.0

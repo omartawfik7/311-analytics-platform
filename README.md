@@ -1,0 +1,141 @@
+# 311 Analytics Platform
+
+A Databricks pipeline that ingests, cleans, and models municipal 311 service
+request data (NYC 311 "Service Requests from 2020 to Present") using a
+medallion (Bronze → Silver → Gold) architecture on Delta Lake and Unity
+Catalog.
+
+## Architecture
+
+### Bronze — raw ingestion
+[`notebooks/bronze/00_bronze_ingestion.py`](notebooks/bronze/00_bronze_ingestion.py)
+
+Reads the raw 311 CSV from a Unity Catalog Volume
+(`/Volumes/dc_311_analytics/bronze/source_files/`), inspects schema and
+null counts, normalizes column names to snake_case, renames a handful of
+source columns to clearer names (e.g. `unique_key` → `request_id`), and
+writes the result as a managed Delta table with ingestion metadata columns
+(`_ingested_at`, `_source_file`, `_ingestion_date`).
+
+- **Output:** `dc_311_analytics.bronze.service_requests_raw`
+
+### Silver — cleaning, deduplication, enrichment
+[`notebooks/silver/01_silver_transformations.py`](notebooks/silver/01_silver_transformations.py)
+
+- Standardizes string fields (trim/case), casts lat/long to `double`,
+  extracts 5-digit ZIP codes.
+- Parses four raw date strings into proper timestamps (`created_ts`,
+  `closed_ts`, `due_ts`, `resolution_updated_ts`).
+- Derives calendar features (year, month, day name, hour, weekend flag),
+  resolution time (hours/days), open/closed flags, request age buckets,
+  and SLA flags (available / met / overdue) from `due_ts` vs `closed_ts`.
+- Validates coordinates against a NYC bounding box (`valid_location_flag`).
+- Deduplicates by `request_id` using a window function that keeps the most
+  recently updated record per ID.
+- Splits records into valid vs. **quarantined** (missing ID, missing
+  created timestamp, or negative resolution time), tagging each
+  quarantined row with a `quarantine_reason`.
+
+- **Outputs:** `dc_311_analytics.silver.service_requests`,
+  `dc_311_analytics.silver.service_requests_quarantine`
+
+### Data Quality
+[`notebooks/data_quality/02_data_quality.py`](notebooks/data_quality/02_data_quality.py)
+
+Computes a set of quality metrics (row counts, null request IDs, duplicate
+request IDs, null timestamps, negative resolution times, invalid
+locations, open/closed counts), appends them to a monitoring table, and
+then runs **hard `assert` checks** that halt the notebook/job if the
+Silver table contains null request IDs, duplicate request IDs, null
+created timestamps, or negative resolution times.
+
+- **Output:** `dc_311_analytics.monitoring.data_quality_results`
+
+### Gold — dimensional model
+[`notebooks/gold/03_gold_dimensions.py`](notebooks/gold/03_gold_dimensions.py),
+[`04_gold_fact_table.py`](notebooks/gold/04_gold_fact_table.py),
+[`05_gold_aggregations.py`](notebooks/gold/05_gold_aggregations.py),
+[`06_dashboard_views.py`](notebooks/gold/06_dashboard_views.py)
+
+- **Dimensions** (`03`): `dim_agency`, `dim_problem`, `dim_location`,
+  `dim_date` — each deduplicated with a deterministic `xxhash64`-derived
+  surrogate key (an integer `yyyyMMdd` key for `dim_date`).
+- **Fact table** (`04`): `fact_service_requests` — one row per valid
+  service request, joined to the dimension keys (with left-anti-join
+  checks beforehand to catch any orphaned keys), carrying resolution
+  metrics, SLA/status flags, and a `request_count` measure.
+- **Pre-aggregated rollups** (`05`): `agency_daily_performance`,
+  `problem_performance`, `backlog_by_age`, `hourly_request_patterns`,
+  `location_performance` — grouped aggregates (counts, avg/median/p90
+  resolution time, SLA compliance rate) built directly from the fact
+  table.
+- **Reporting tables** (`06`): `request_detail_reporting`,
+  `executive_summary_reporting`, `problem_performance_reporting`,
+  `backlog_reporting`, `location_reporting`, `hourly_reporting` — these
+  join the fact table and rollups back to the dimensions to produce
+  flattened, human-readable **Delta tables** (not SQL views — see note
+  below), followed by row-count and duplicate/orphan-join validation
+  checks.
+
+## Unity Catalog structure
+
+```
+dc_311_analytics (catalog)
+├── bronze
+│   └── service_requests_raw
+├── silver
+│   ├── service_requests
+│   └── service_requests_quarantine
+├── gold
+│   ├── dim_agency, dim_problem, dim_location, dim_date
+│   ├── fact_service_requests
+│   ├── agency_daily_performance, problem_performance,
+│   │   backlog_by_age, hourly_request_patterns, location_performance
+│   └── request_detail_reporting, executive_summary_reporting,
+│       problem_performance_reporting, backlog_reporting,
+│       location_reporting, hourly_reporting
+└── monitoring
+    └── data_quality_results
+```
+
+Raw source files are read from a Unity Catalog **Volume**
+(`dc_311_analytics.bronze.source_files`) rather than external/DBFS storage.
+
+## Tech stack
+
+- **Databricks** (notebooks, Unity Catalog, Workflows)
+- **PySpark** — all transformation logic (DataFrame API + Spark SQL)
+- **Delta Lake** — managed table format for every layer
+- **Unity Catalog** — catalog/schema/table governance and Volume-based
+  raw file storage
+
+## How to run
+
+1. Ensure a Unity Catalog catalog named `dc_311_analytics` exists (or
+   update the catalog name throughout the notebooks) with a Volume at
+   `dc_311_analytics/bronze/source_files` containing the source 311 CSV.
+2. Attach each notebook to a cluster with Unity Catalog access and run in
+   order:
+   `00_bronze_ingestion` → `01_silver_transformations` →
+   `02_data_quality` → `03_gold_dimensions` → `04_gold_fact_table` →
+   `05_gold_aggregations` → `06_dashboard_views`.
+3. `02_data_quality` will raise an `AssertionError` (halting execution) if
+   the Silver table fails any of its hard checks — see the Data Quality
+   section above.
+
+## Notes / known gaps
+
+- **Gold-layer exposure is via materialized Delta tables, not SQL
+  views.** `06_dashboard_views.py` builds its reporting tables with
+  `.saveAsTable(...)`; there are no `CREATE VIEW` statements in this
+  export.
+- **The Databricks Workflow (job/DAG) definition is not yet included in
+  this repo.** The export token used didn't have the Jobs API scope
+  needed to pull it programmatically — it needs to be added separately
+  (see `workflows/` once available).
+- **No row-count-drop validation gate was found in the exported
+  notebooks.** `02_data_quality.py` has hard assertions on nulls,
+  duplicates, and negative resolution times, but no check comparing the
+  fact table's row count against a prior run. If this gate exists, it's
+  most likely configured at the Workflow/job level rather than in
+  notebook code — worth confirming once the job JSON is available.
