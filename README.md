@@ -73,9 +73,18 @@ created timestamps, or negative resolution times.
   `executive_summary_reporting`, `problem_performance_reporting`,
   `backlog_reporting`, `location_reporting`, `hourly_reporting` — these
   join the fact table and rollups back to the dimensions to produce
-  flattened, human-readable **Delta tables** (not SQL views — see note
-  below), followed by row-count and duplicate/orphan-join validation
-  checks.
+  flattened, human-readable Delta tables, followed by row-count and
+  duplicate/orphan-join validation checks.
+
+### Semantic layer — SQL views
+[`sql/semantic_layer_views.sql`](sql/semantic_layer_views.sql)
+
+A thin `CREATE OR REPLACE VIEW` wrapper (`vw_request_detail_reporting`,
+`vw_executive_summary_reporting`, `vw_problem_performance_reporting`,
+`vw_backlog_reporting`, `vw_location_reporting`, `vw_hourly_reporting`)
+around each of the six Gold reporting tables above, giving BI tools a
+stable, queryable interface that doesn't change even if the underlying
+materialized tables are rebuilt.
 
 ## Unity Catalog structure
 
@@ -122,13 +131,13 @@ Raw source files are read from a Unity Catalog **Volume**
 3. `02_data_quality` will raise an `AssertionError` (halting execution) if
    the Silver table fails any of its hard checks — see the Data Quality
    section above.
+4. After `06_gold_reporting_layer` completes, run
+   [`sql/semantic_layer_views.sql`](sql/semantic_layer_views.sql) (e.g. via
+   a Databricks SQL notebook or the SQL editor) to (re)create the semantic
+   view layer on top of the reporting tables.
 
 ## Notes / known gaps
 
-- **Gold-layer exposure is via materialized Delta tables, not SQL
-  views.** `06_dashboard_views.py` builds its reporting tables with
-  `.saveAsTable(...)`; there are no `CREATE VIEW` statements in this
-  export.
 - **The Databricks Workflow (job/DAG) definition is not yet included in
   this repo.** The export token used didn't have the Jobs API scope
   needed to pull it programmatically — it needs to be added separately
