@@ -121,6 +121,47 @@ dc_311_analytics (catalog)
 Raw source files are read from a Unity Catalog **Volume**
 (`dc_311_analytics.bronze.source_files`) rather than external/DBFS storage.
 
+## Orchestration
+
+[`workflows/311_pipeline_job.json`](workflows/311_pipeline_job.json) is the
+Databricks Workflow (job) definition exported from the workspace UI. It
+runs the seven notebooks as a linear task DAG, each task gated on the
+previous one succeeding (`run_if: ALL_SUCCESS`):
+
+```
+00_bronze_ingestion
+        │
+        ▼
+01_silver_transformations
+        │
+        ▼
+02_data_quality            (row-count-drop gate + hard assertions live here)
+        │
+        ▼
+03_gold_dimensions
+        │
+        ▼
+04_gold_fact_table
+        │
+        ▼
+05_gold_aggregations
+        │
+        ▼
+06_gold_reporting_layer
+```
+
+The job is triggered automatically whenever
+`dc_311_analytics.bronze.service_requests_raw` is updated (a `table_update`
+trigger, not a fixed schedule), with `max_concurrent_runs: 1` to prevent
+overlapping runs.
+
+> **Note:** the job JSON's last task (`06_gold_reporting_layer`) still
+> points its `notebook_path` at the workspace notebook's original name,
+> `.../06_dashboard_views` — this repo's file was renamed (see Task 1
+> above), but the live notebook in the Databricks workspace was not. If
+> the workspace notebook is renamed to match, this job's `notebook_path`
+> will need to be updated too, or the task will fail to find it.
+
 ## Tech stack
 
 - **Databricks** (notebooks, Unity Catalog, Workflows)
@@ -170,9 +211,3 @@ agency/day, keyed by the surrogate `date_key` (`yyyyMMdd`) and `agency_key`
 | 20260811 | 7734018221   | 205                | 19             | 186                | 3                        | 13.6                    | 0.95                   |
 | 20260811 | 1103894477   | 54                 | 9              | 45                 | 2                        | 19.2                    | 0.90                   |
 
-## Notes / known gaps
-
-- **The Databricks Workflow (job/DAG) definition is not yet included in
-  this repo.** The export token used didn't have the Jobs API scope
-  needed to pull it programmatically — it needs to be added separately
-  (see `workflows/` once available).
