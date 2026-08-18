@@ -1,5 +1,6 @@
 # Databricks notebook source
 from pyspark.sql import functions as F
+import re
 
 file_path = "/Volumes/dc_311_analytics/bronze/source_files/311_Service_Requests_from_2020_to_Present_20260805.csv"
 
@@ -35,48 +36,6 @@ null_summary = raw_df.select([
 display(null_summary)
 
 # COMMAND ----------
-
-import re
-
-def clean_column_name(col_name):
-    col_name = col_name.lower()
-    col_name = re.sub(r'[^a-zA-Z0-9]', '_', col_name)
-    col_name = re.sub(r'_+', '_', col_name)
-    col_name = col_name.strip('_')
-    return col_name
-
-raw_df = raw_df.toDF(*[
-    clean_column_name(c)
-    for c in raw_df.columns
-])
-
-# COMMAND ----------
-
-from pyspark.sql import functions as F
-
-bronze_df = (
-    raw_df
-    .withColumn("_ingested_at", F.current_timestamp())
-    .withColumn("_source_file", F.lit(file_path))
-    .withColumn("_ingestion_date", F.current_date())
-)
-
-# COMMAND ----------
-
-(
-    bronze_df.write
-    .format("delta")
-    .mode("overwrite")
-    .option("overwriteSchema", "true")
-    .saveAsTable(
-        "dc_311_analytics.bronze.service_requests_raw"
-    )
-)
-
-# COMMAND ----------
-
-import re
-from pyspark.sql import functions as F
 
 def clean_column_name(column_name: str) -> str:
     column_name = column_name.lower().strip()
