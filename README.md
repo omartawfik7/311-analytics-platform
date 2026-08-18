@@ -47,7 +47,18 @@ request IDs, null timestamps, negative resolution times, invalid
 locations, open/closed counts), appends them to a monitoring table, and
 then runs **hard `assert` checks** that halt the notebook/job if the
 Silver table contains null request IDs, duplicate request IDs, null
-created timestamps, or negative resolution times.
+created timestamps, negative resolution times, **or if the row count has
+dropped more than 20% compared to the most recent prior run**.
+
+The row-count-drop check compares this run's Silver row count against the
+last `silver_row_count` recorded in the monitoring table (read before this
+run's own row is appended, so it's genuinely the prior run's value). Since
+`04_gold_fact_table.py` builds the fact table directly from Silver with no
+further row filtering, this Silver-layer count is an exact predictor of
+the Gold fact table's row count — checking it here fails the job before
+the Gold layer runs, rather than after. On the very first run (no prior
+row in the monitoring table), the check is skipped and logged as the
+baseline run.
 
 - **Output:** `dc_311_analytics.monitoring.data_quality_results`
 
@@ -142,9 +153,3 @@ Raw source files are read from a Unity Catalog **Volume**
   this repo.** The export token used didn't have the Jobs API scope
   needed to pull it programmatically — it needs to be added separately
   (see `workflows/` once available).
-- **No row-count-drop validation gate was found in the exported
-  notebooks.** `02_data_quality.py` has hard assertions on nulls,
-  duplicates, and negative resolution times, but no check comparing the
-  fact table's row count against a prior run. If this gate exists, it's
-  most likely configured at the Workflow/job level rather than in
-  notebook code — worth confirming once the job JSON is available.

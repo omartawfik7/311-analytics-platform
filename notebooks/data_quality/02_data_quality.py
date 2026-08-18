@@ -84,6 +84,61 @@ display(quality_df)
 
 # COMMAND ----------
 
+#Row-count drop validation gate
+#
+#Compares this run's Silver row count against the most recent prior
+#run's "silver_row_count" already recorded in the monitoring table.
+#04_gold_fact_table.py builds the Gold fact table directly from this
+#same Silver row set with no further row filtering, so a drop here
+#is exactly a drop in the upcoming Gold fact table row count. Checking
+#it here - before the Gold layer runs - fails the job early instead of
+#burning compute building Gold tables from bad data.
+#
+#Read BEFORE this run's own row is appended below, so "prior run" means
+#the last completed run, not this one.
+
+monitoring_table = "dc_311_analytics.monitoring.data_quality_results"
+row_count_drop_threshold = 0.20
+
+if spark.catalog.tableExists(monitoring_table):
+    prior_run_rows = (
+        spark.table(monitoring_table)
+        .filter(F.col("check_name") == "silver_row_count")
+        .orderBy(F.col("checked_at").desc())
+        .limit(1)
+        .collect()
+    )
+else:
+    prior_run_rows = []
+
+current_row_count = silver_df.count()
+
+if not prior_run_rows:
+    print(
+        "No prior run found in the monitoring table - treating this as "
+        "the baseline run and skipping the row-count-drop check."
+    )
+    row_count_drop_pct = None
+else:
+    prior_row_count = prior_run_rows[0]["check_value"]
+
+    if prior_row_count == 0:
+        print(
+            "Prior run's row count was 0 - skipping the row-count-drop "
+            "check to avoid a division by zero."
+        )
+        row_count_drop_pct = None
+    else:
+        row_count_drop_pct = (
+            (prior_row_count - current_row_count) / prior_row_count
+        )
+
+        print(f"Prior run row count: {prior_row_count:,}")
+        print(f"Current run row count: {current_row_count:,}")
+        print(f"Row count change: {row_count_drop_pct:.1%}")
+
+# COMMAND ----------
+
 #Save the quality results
 (
     quality_df.write
@@ -125,6 +180,16 @@ assert (
     ).count()
     == 0
 ), "Silver table contains negative resolution times"
+
+assert (
+    row_count_drop_pct is None
+    or row_count_drop_pct <= row_count_drop_threshold
+), (
+    "Row count dropped by "
+    f"{row_count_drop_pct:.1%} compared to the prior run "
+    f"({prior_row_count:,} -> {current_row_count:,}), exceeding the "
+    f"{row_count_drop_threshold:.0%} threshold"
+)
 
 print("All required data-quality checks passed.")
 
