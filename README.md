@@ -147,6 +147,29 @@ Raw source files are read from a Unity Catalog **Volume**
    a Databricks SQL notebook or the SQL editor) to (re)create the semantic
    view layer on top of the reporting tables.
 
+## Example Output
+
+> **Illustrative example — not live output.** The credentials available in
+> this environment don't have SQL warehouse or cluster access (only
+> workspace-file scope), so these rows were not pulled from a live query —
+> they're a hand-built illustration of `agency_daily_performance`'s shape
+> and columns, meant to show what the table looks like, not real 311 data.
+
+`dc_311_analytics.gold.agency_daily_performance` — one row per
+agency/day, keyed by the surrogate `date_key` (`yyyyMMdd`) and `agency_key`
+(a deterministic `xxhash64` hash, not human-readable on its own; join to
+`dim_agency`/`dim_date`, or query `executive_summary_reporting` /
+`vw_executive_summary_reporting`, for readable agency names and dates):
+
+| date_key | agency_key   | requests_received | open_requests | closed_requests | overdue_open_requests | avg_resolution_hours | sla_compliance_rate |
+|----------|--------------|-------------------:|---------------:|------------------:|------------------------:|-----------------------:|----------------------:|
+| 20260810 | 4821093654   | 312                | 48             | 264                | 11                       | 26.4                    | 0.87                   |
+| 20260810 | 7734018221   | 198                | 22             | 176                | 5                        | 14.1                    | 0.93                   |
+| 20260810 | 2915773840   | 87                 | 15             | 72                 | 6                        | 41.8                    | 0.71                   |
+| 20260811 | 4821093654   | 289                | 51             | 238                | 14                       | 28.9                    | 0.84                   |
+| 20260811 | 7734018221   | 205                | 19             | 186                | 3                        | 13.6                    | 0.95                   |
+| 20260811 | 1103894477   | 54                 | 9              | 45                 | 2                        | 19.2                    | 0.90                   |
+
 ## Notes / known gaps
 
 - **The Databricks Workflow (job/DAG) definition is not yet included in
