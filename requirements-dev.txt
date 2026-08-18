@@ -1,0 +1,6 @@
+# Dependencies for running tests/ locally (in addition to requirements.txt).
+# Needs a JVM on PATH (PySpark runs a local Spark session) - no Databricks
+# cluster required. Verified locally with pyspark 4.2.0 / pytest 9.1.1 on
+# OpenJDK 25; any PySpark >=3.5.0 should work for this pure DataFrame logic.
+-r requirements.txt
+pytest>=8.0.0

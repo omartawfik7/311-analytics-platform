@@ -211,3 +211,24 @@ agency/day, keyed by the surrogate `date_key` (`yyyyMMdd`) and `agency_key`
 | 20260811 | 7734018221   | 205                | 19             | 186                | 3                        | 13.6                    | 0.95                   |
 | 20260811 | 1103894477   | 54                 | 9              | 45                 | 2                        | 19.2                    | 0.90                   |
 
+## Running Tests
+
+[`tests/`](tests/) covers the core Silver-layer business logic — the
+deduplication window function, the SLA availability/met/overdue flags,
+and the valid/quarantine split in
+[`notebooks/silver/01_silver_transformations.py`](notebooks/silver/01_silver_transformations.py)
+— using a local PySpark session, no Databricks cluster required. Since
+that notebook depends on the Databricks-injected `spark` global and reads
+Unity Catalog tables directly, it can't be imported as-is; each test file
+instead reproduces the exact logic under test against small, known
+input/output DataFrames.
+
+```bash
+pip install -r requirements-dev.txt
+pytest tests/ -v
+```
+
+Requires a JVM on `PATH` (PySpark starts a local Spark session) — no
+cluster or Databricks credentials needed. Verified locally with
+PySpark 4.2.0 / pytest 9.1.1 on OpenJDK 25.
+
