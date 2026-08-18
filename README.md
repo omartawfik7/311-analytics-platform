@@ -55,7 +55,7 @@ created timestamps, or negative resolution times.
 [`notebooks/gold/03_gold_dimensions.py`](notebooks/gold/03_gold_dimensions.py),
 [`04_gold_fact_table.py`](notebooks/gold/04_gold_fact_table.py),
 [`05_gold_aggregations.py`](notebooks/gold/05_gold_aggregations.py),
-[`06_dashboard_views.py`](notebooks/gold/06_dashboard_views.py)
+[`06_gold_reporting_layer.py`](notebooks/gold/06_gold_reporting_layer.py)
 
 - **Dimensions** (`03`): `dim_agency`, `dim_problem`, `dim_location`,
   `dim_date` — each deduplicated with a deterministic `xxhash64`-derived
@@ -118,7 +118,7 @@ Raw source files are read from a Unity Catalog **Volume**
    order:
    `00_bronze_ingestion` → `01_silver_transformations` →
    `02_data_quality` → `03_gold_dimensions` → `04_gold_fact_table` →
-   `05_gold_aggregations` → `06_dashboard_views`.
+   `05_gold_aggregations` → `06_gold_reporting_layer`.
 3. `02_data_quality` will raise an `AssertionError` (halting execution) if
    the Silver table fails any of its hard checks — see the Data Quality
    section above.

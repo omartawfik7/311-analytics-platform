@@ -47,8 +47,8 @@ location_performance_df = spark.table(
 # COMMAND ----------
 
 # CREATE REQUEST-LEVEL DETAIL REPORTING TABLE
-# Join the fact table to all dimensions so Qlik receives a
-# flattened table with readable labels instead of only keys.
+# Join the fact table to all dimensions to produce a flattened,
+# denormalized table with readable labels instead of only keys.
 request_detail_reporting = (
     fact_df.alias("f")
 
@@ -301,7 +301,7 @@ backlog_reporting = (
 
 #CREATE LOCATION REPORTING TABLE
 # Join location-level performance metrics to readable location
-# attributes used by Qlik maps and geographic filters.
+# attributes for downstream BI/reporting tools and geographic filters.
 location_reporting = (
     location_performance_df.alias("m")
 
@@ -345,7 +345,7 @@ location_reporting = (
  #CREATE HOURLY REPORTING TABLE
 # ============================================================
 
-# Add a readable day-type label for Qlik charts.
+# Add a readable day-type label for downstream BI/reporting tools.
 hourly_reporting = (
     hourly_patterns_df
     .withColumn(

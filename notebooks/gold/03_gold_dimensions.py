@@ -104,7 +104,7 @@ dim_problem = (
 
 # COMMAND ----------
 
-#Create the location dimension, reusable geographic records for Qlik maps and filters.
+#Create the location dimension, reusable geographic records for downstream mapping and filtering.
 
 dim_location = (
     silver_df
